@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/AGENTS.md
+!/README.md
+!/initialize.py
+!/review.py
+!/test_review.py
+!/test_initialize.py
+!/templates/
+!/templates/*.md
