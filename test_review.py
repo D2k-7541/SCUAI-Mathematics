@@ -8,6 +8,100 @@ import review as r
 D = date(2030,1,1)
 
 
+class RestTests(unittest.TestCase):
+    def test_shift_table(self):
+        table = ("| 章节与考点 | 最近证据 | 下次检查 | 下次日期 | 排期起点 |\n"
+                 "|---|---|---|---|---|\n"
+                 "| A | X | 1 | 2029-12-31 | 2029-12-30 |\n\n"
+                 "| B | Y | 2 | 2030-01-01 | 2029-12-30 |\n"
+                 "## 历史 2030-01-01\n")
+        revised, changes = r.shift_schedule(table, set(), {D})
+        self.assertEqual(changes, {'B': (D, D+timedelta(1))})
+        self.assertEqual(r.shift_schedule(revised, {D}, {D}), (revised, {}))
+        self.assertEqual(r.shift_schedule(revised, {D}, set())[0], table)
+        self.assertIn('历史 2030-01-01', revised)
+
+    def test_calendar(self):
+        rest = r.rest_dates("完全休息日期：2030-01-02..2030-01-04,2030-01-03")
+        self.assertEqual(len(rest), 3)
+        self.assertEqual(r.move_due(D, (), rest), D)
+        due = r.move_due(D+timedelta(1), (), rest)
+        self.assertEqual(due, D+timedelta(4))
+        self.assertEqual(r.move_due(due, rest, rest), due)
+        self.assertEqual(r.move_due(due, rest, ()), D+timedelta(1))
+        self.assertEqual(r.move_due(due, (), rest, since=due), due)
+        with self.assertRaises(ValueError):
+            r.rest_dates('完全休息日期：2030-01-05..2030-01-04')
+
+    def test_single_grace(self):
+        rest = {D+timedelta(i) for i in (1, 2, 4)}
+        self.assertFalse(r.interrupted(D+timedelta(5), D, 1, rest=rest))
+        self.assertTrue(r.interrupted(D+timedelta(6), D, 1, rest=rest))
+        self.assertTrue(r.interrupted(D+timedelta(10), D+timedelta(5), 1, rest=rest))
+        self.assertFalse(r.interrupted(D+timedelta(6), D, 1, D+timedelta(7), rest=rest))
+
+    def test_review(self):
+        rest = {D+timedelta(1)}
+        due = D+timedelta(2)
+        s = (D, 0, due)
+        f = (1, 2, False, due)
+        self.assertEqual(r.ordinary_day(s, D+timedelta(1), ['error'], rest=rest), s)
+        self.assertEqual(r.formula_day(f, D+timedelta(1), ['error'], rest=rest), f)
+        self.assertEqual(r.ordinary_day(s, due, ['pass'], rest=rest)[2], D+timedelta(4))
+        self.assertEqual(r.formula_day(f, due, ['recall'], rest=rest), (3,0,False,D+timedelta(5)))
+        self.assertEqual(r.formula_day(f, D, ['error'], rest=rest)[3], due)
+        self.assertEqual(r.ordinary_day(s, D, ['error'], rest=rest)[2], due)
+
+    def test_long_break(self):
+        rest = {D+timedelta(i) for i in range(1,8)}
+        due = D+timedelta(8)
+        f = (1,2,False,due)
+        self.assertEqual(r.formula_day(f, due, [], rest=rest), f)
+        self.assertEqual(r.formula_day(f, due, ['recall'], rest=rest), (1,1,False,due+timedelta(1)))
+        self.assertEqual(r.ordinary_day((D,0,due), due, ['pass'], rest=rest), (due,0,due+timedelta(1)))
+        self.assertEqual(r.next_due(D, D+timedelta(14), stage=30, rest=rest), D+timedelta(74))
+
+    def test_capacity(self):
+        for n, limits in [(1,[120]),(2,[90,120]),(3,[90,120]),(4,[75,90,120]),
+                          (6,[75,90,120]),(7,[60,75,90,120]),(14,[60,75,90,120])]:
+            rest = {D-timedelta(i+1) for i in range(n)}
+            self.assertEqual(r.recovery(D,rest)['warmup'], n in (2,3))
+            self.assertEqual(r.recovery(D,rest)['recent'], min(6,n))
+            done = []
+            for i, cap in enumerate(limits):
+                day = D+timedelta(i)
+                self.assertEqual(r.recovery(day,rest,done)['cap'], cap)
+                done.append(day)
+
+    def test_plan(self):
+        items = [('q',1,12,0,D,0),('extra',5,2,0,D,0)]
+        self.assertEqual(r.plan(items, locked=['q'],policy=r.recovery(D,{D})), ([],[],0))
+        policy = r.recovery(D,(),light=True,minutes=20)
+        self.assertEqual(r.plan(items,issued=5,policy=policy), (['q'],[],3))
+        self.assertEqual(r.recovery(D,(),light=True)['cap'],30)
+        self.assertEqual(r.recovery(D,(),light=True,minutes=8)['cap'],8)
+
+    def test_backlog(self):
+        rows = [('q',D,0),('old',D-timedelta(2),1)]
+        rest = {D+timedelta(1),D+timedelta(2)}
+        self.assertEqual(r.backlog(rows,D),r.backlog(rows,D+timedelta(2),rest=rest))
+        self.assertEqual(r.backlog(rows,D+timedelta(3),rest=rest)['days'],3)
+
+
+    def test_universal_template(self):
+        template = (Path(__file__).parent / 'templates' / 'FORMULAS.md').read_text(encoding='utf8')
+        lines = template.splitlines()
+        for i in range(len(lines) - 1, 0, -1):
+            if lines[i].startswith('| 编号 | 公式与条件 |'):
+                lines.insert(i+2, '| A | x | 是 | 每日 | 0 | 2029-12-31 | 2030-01-01 | 待测 |')
+            if lines[i].startswith('| 考点编号与章节 |'):
+                lines.insert(i+2, '| B | 证据 | 待测 | 2030-01-01 | 2029-12-31 | 0 |')
+        table = '\n'.join(lines)
+        new, changes = r.shift_schedule(table, set(), {D})
+        self.assertEqual(set(changes), {'A', 'B'})
+        self.assertEqual(new, table.replace('2030-01-01', '2030-01-02'))
+
+
 class ReviewTests(unittest.TestCase):
     def test_ordinary_long_term(self):
         def after(n):
