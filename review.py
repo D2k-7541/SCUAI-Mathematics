@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 QUEUE = ROOT / ".review-pending.json"
-FILES = {"USER.md", "MEMORY.md", "FORMULAS.md",
+FILES = {"AGENTS.md", "USER.md", "MEMORY.md", "FORMULAS.md", "README.md",
          "QUESTIONS.md"}
 
 
@@ -88,7 +88,7 @@ def shift_schedule(table, old_rest, new_rest, *, baselines=None):
             header = [cell.strip(' |') for cell in line.strip().split(' | ')]
             column = next(i for i, value in enumerate(header)
                           if value in ('下次', '下次日期'))
-            baseline = header.index('上次日期' if '上次日期' in header else '排期起点')
+            baseline = header.index('上次日期' if '上次日期' in header else '上次' if '上次' in header else '排期起点')
             continue
         if column is None:
             continue
@@ -355,6 +355,18 @@ def atomic(path, data):
         Path(f.name).unlink(missing_ok=True)
 
 
+def _refresh_status():
+    # The summary can always be rebuilt. Never replay grades if its write fails.
+    if not (ROOT / 'FORMULAS.md').exists() and not (ROOT / 'STATUS.json').exists():
+        return {}
+    try:
+        import campus
+        campus.sync()
+    except (OSError, ValueError, TypeError, ImportError, RecursionError) as exc:
+        return {'STATUS.json': f'档案已保存，摘要待重建：{exc}'}
+    return {}
+
+
 def commit(event, changes):
     """changes maps an existing filename to (bytes read before editing, revised bytes)."""
     if not changes or not isinstance(event, str) or not event.strip() or not set(changes) <= FILES:
@@ -364,7 +376,7 @@ def commit(event, changes):
         raise FileExistsError('retry pending batch first')
     previous = events().get(event)
     if previous:
-        return {} if previous == signature(payload) else {'event': 'duplicate with different content'}
+        return _refresh_status() if previous == signature(payload) else {'event': 'duplicate with different content'}
     with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as f:
         f.write(json.dumps([event, payload]).encode())
         f.flush()
@@ -388,7 +400,7 @@ def retry(merged=None):
     if event in ledger:
         if QUEUE.read_bytes() == raw:
             QUEUE.unlink()
-        return {} if ledger[event] == signature(payload) else {'event': 'duplicate with different content'}
+        return _refresh_status() if ledger[event] == signature(payload) else {'event': 'duplicate with different content'}
     errors = {}
     for name, (old, encoded) in payload.items():
         if name not in FILES:
@@ -422,6 +434,7 @@ def retry(merged=None):
         ledger[event] = signature(payload)
         atomic(ROOT / '.review-events.json', json.dumps(ledger, sort_keys=True).encode())
         QUEUE.unlink()
+        return _refresh_status()
     return errors
 
 

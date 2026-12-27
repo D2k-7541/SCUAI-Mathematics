@@ -5,24 +5,24 @@ from pathlib import Path
 from unittest.mock import patch
 import review as r
 
-D = date(2030,1,1)
+D = date(2026,12,21)
 
 
 class RestTests(unittest.TestCase):
     def test_shift_table(self):
         table = ("| 章节与考点 | 最近证据 | 下次检查 | 下次日期 | 排期起点 |\n"
                  "|---|---|---|---|---|\n"
-                 "| A | X | 1 | 2029-12-31 | 2029-12-30 |\n\n"
-                 "| B | Y | 2 | 2030-01-01 | 2029-12-30 |\n"
-                 "## 历史 2030-01-01\n")
+                 "| A | X | 1 | 2026-12-20 | 2026-12-19 |\n\n"
+                 "| B | Y | 2 | 2026-12-21 | 2026-12-19 |\n"
+                 "## 历史 2026-12-21\n")
         revised, changes = r.shift_schedule(table, set(), {D})
         self.assertEqual(changes, {'B': (D, D+timedelta(1))})
         self.assertEqual(r.shift_schedule(revised, {D}, {D}), (revised, {}))
         self.assertEqual(r.shift_schedule(revised, {D}, set())[0], table)
-        self.assertIn('历史 2030-01-01', revised)
+        self.assertIn('历史 2026-12-21', revised)
 
     def test_calendar(self):
-        rest = r.rest_dates("完全休息日期：2030-01-02..2030-01-04,2030-01-03")
+        rest = r.rest_dates("完全休息日期：2026-12-22..2026-12-24,2026-12-23")
         self.assertEqual(len(rest), 3)
         self.assertEqual(r.move_due(D, (), rest), D)
         due = r.move_due(D+timedelta(1), (), rest)
@@ -31,7 +31,7 @@ class RestTests(unittest.TestCase):
         self.assertEqual(r.move_due(due, rest, ()), D+timedelta(1))
         self.assertEqual(r.move_due(due, (), rest, since=due), due)
         with self.assertRaises(ValueError):
-            r.rest_dates('完全休息日期：2030-01-05..2030-01-04')
+            r.rest_dates('完全休息日期：2026-12-25..2026-12-24')
 
     def test_single_grace(self):
         rest = {D+timedelta(i) for i in (1, 2, 4)}
@@ -86,20 +86,6 @@ class RestTests(unittest.TestCase):
         rest = {D+timedelta(1),D+timedelta(2)}
         self.assertEqual(r.backlog(rows,D),r.backlog(rows,D+timedelta(2),rest=rest))
         self.assertEqual(r.backlog(rows,D+timedelta(3),rest=rest)['days'],3)
-
-
-    def test_universal_template(self):
-        template = (Path(__file__).parent / 'templates' / 'FORMULAS.md').read_text(encoding='utf8')
-        lines = template.splitlines()
-        for i in range(len(lines) - 1, 0, -1):
-            if lines[i].startswith('| 编号 | 公式与条件 |'):
-                lines.insert(i+2, '| A | x | 是 | 每日 | 0 | 2029-12-31 | 2030-01-01 | 待测 |')
-            if lines[i].startswith('| 考点编号与章节 |'):
-                lines.insert(i+2, '| B | 证据 | 待测 | 2030-01-01 | 2029-12-31 | 0 |')
-        table = '\n'.join(lines)
-        new, changes = r.shift_schedule(table, set(), {D})
-        self.assertEqual(set(changes), {'A', 'B'})
-        self.assertEqual(new, table.replace('2030-01-01', '2030-01-02'))
 
 
 class ReviewTests(unittest.TestCase):

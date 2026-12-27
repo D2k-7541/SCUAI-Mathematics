@@ -53,6 +53,9 @@ def main():
             print('Existing project: blank files contain no recovered history.')
     subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-p', 'test_*.py'],
                    cwd=ROOT, check=True)
+    if not missing or not args.check:
+        import campus
+        campus.summary() if args.check else campus.sync()
     if args.check and missing:
         sys.exit('Run initialize.py to create missing blank records.')
 

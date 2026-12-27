@@ -8,3 +8,10 @@
 !/test_initialize.py
 !/templates/
 !/templates/*.md
+
+!/campus.py
+!/school_link.py
+!/test_campus.py
+!/VERSION
+!/教务接口.md
+!/校务协作.md
