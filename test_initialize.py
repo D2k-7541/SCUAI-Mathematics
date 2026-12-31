@@ -13,8 +13,9 @@ class SetupTests(unittest.TestCase):
             for name in NAMES:
                 (root / 'templates' / name).write_bytes((ROOT / 'templates' / name).read_bytes())
             self.assertEqual(init(root), list(NAMES))
-            (root / 'USER.md').write_text('test user', encoding='utf-8')
+            (root / 'data/USER.md').write_text('test user', encoding='utf-8')
             self.assertEqual(init(root), [])
-            (root / 'MEMORY.md').unlink()
-            self.assertEqual(init(root), ['MEMORY.md'])
-            self.assertEqual((root / 'USER.md').read_text(encoding='utf-8'), 'test user')
+            (root / 'data/MEMORY.md').unlink()
+            with self.assertRaises((ValueError,FileNotFoundError)):
+                init(root)
+            self.assertEqual((root / 'data/USER.md').read_text(encoding='utf-8'), 'test user')

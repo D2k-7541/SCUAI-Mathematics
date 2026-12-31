@@ -6,11 +6,25 @@ from base64 import b64encode, b64decode
 import json
 import os
 import tempfile
+import storage
 
 ROOT = Path(__file__).resolve().parent
-QUEUE = ROOT / ".review-pending.json"
+def record(name):
+    if name in ('AGENTS.md','README.md'):
+        return ROOT / name
+    directory = ROOT / 'data'
+    if (directory / 'archive.json').exists():
+        if storage.load(storage.plain(directory/'archive.json')) != dict(schema=1, profile=storage.PROFILE):
+            raise ValueError('档案版本或隔离模式不匹配')
+    path = directory / name
+    if directory.is_symlink() or path.is_symlink() or path.resolve() != path.absolute():
+        raise ValueError('档案路径不可重定向')
+    return path
+
+
+QUEUE = record(".review-pending.json")
 FILES = {"AGENTS.md", "USER.md", "MEMORY.md", "FORMULAS.md", "README.md",
-         "QUESTIONS.md"}
+         "QUESTIONS.md", "PERSONA.md"}
 
 
 BREAK_DAYS = {1: 5, 3: 5, 7: 10, 14: 21, 30: 45, 60: 90}
@@ -151,7 +165,7 @@ def interrupted(day, last, stage, due=None, *, rest=(), point=None):
     if point and due and (day-last).days-grace >= BREAK_DAYS[stage]:
         import review
         import exam
-        path = review.ROOT / 'MEMORY.md'
+        path = review.record('MEMORY.md')
         if path.exists():
             grace += exam.credit(path.read_text('utf-8-sig'), day, last, due, rest, BREAK_DAYS[stage], point)
     return (day - last).days - grace >= BREAK_DAYS[stage]
@@ -355,7 +369,7 @@ def cross_exam(accepted, completed=()):
 
 
 def events():
-    path = ROOT / '.review-events.json'
+    path = record('.review-events.json')
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
@@ -368,7 +382,7 @@ def digest(data):
 
 
 def atomic(path, data):
-    f = tempfile.NamedTemporaryFile(dir=ROOT, delete=False)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with f:
             f.write(data)
@@ -381,7 +395,7 @@ def atomic(path, data):
 
 def _refresh_status():
     # The summary can always be rebuilt. Never replay grades if its write fails.
-    if not (ROOT / 'FORMULAS.md').exists() and not (ROOT / 'STATUS.json').exists():
+    if not (record('FORMULAS.md')).exists() and not (ROOT / 'STATUS.json').exists():
         return {}
     try:
         import campus
@@ -393,6 +407,8 @@ def _refresh_status():
 
 def commit(event, changes):
     """changes maps an existing filename to (bytes read before editing, revised bytes)."""
+    if ROOT == storage.ROOT:
+        storage.setup(ROOT, check=True)
     if not changes or not isinstance(event, str) or not event.strip() or not set(changes) <= FILES:
         raise ValueError('check event and filenames')
     payload = {k: [digest(old), b64encode(new).decode()] for k, (old, new) in changes.items()}
@@ -401,7 +417,7 @@ def commit(event, changes):
     previous = events().get(event)
     if previous:
         return _refresh_status() if previous == signature(payload) else {'event': 'duplicate with different content'}
-    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as f:
+    with tempfile.NamedTemporaryFile(dir=QUEUE.parent, delete=False) as f:
         f.write(json.dumps([event, payload]).encode())
         f.flush()
         os.fsync(f.fileno())
@@ -429,7 +445,7 @@ def retry(merged=None):
     for name, (old, encoded) in payload.items():
         if name not in FILES:
             raise ValueError(name)
-        path = ROOT / name
+        path = record(name)
         data = b64decode(encoded, validate=True)
         try:
             now = path.read_bytes()
@@ -456,7 +472,7 @@ def retry(merged=None):
             errors[name] = str(exc)
     if not errors and QUEUE.read_bytes() == raw:
         ledger[event] = signature(payload)
-        atomic(ROOT / '.review-events.json', json.dumps(ledger, sort_keys=True).encode())
+        atomic(record('.review-events.json'), json.dumps(ledger, sort_keys=True).encode())
         QUEUE.unlink()
         return _refresh_status()
     return errors

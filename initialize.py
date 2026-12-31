@@ -10,19 +10,11 @@ ROOT = Path(__file__).resolve().parent
 NAMES = ('USER.md', 'MEMORY.md', 'FORMULAS.md', 'QUESTIONS.md')
 
 
+import storage
+
+
 def init(root=ROOT):
-    created = []
-    for name in NAMES:
-        target = root / name
-        if target.is_symlink():
-            raise ValueError('Refusing linked path: ' + name)
-        if target.is_file():
-            continue
-        template = (root / 'templates' / name).read_bytes()
-        with target.open('xb') as stream:
-            stream.write(template)
-        created.append(name)
-    return created
+    return storage.setup(root)
 
 
 def main():
@@ -41,23 +33,16 @@ def main():
             sys.exit('Workspace read/write check failed')
     print('Python', sys.version.split()[0], ' | read/write OK')
     print('Optional python-docx:', 'available' if importlib.util.find_spec('docx') else 'not found')
-    if (ROOT / '.review-pending.json').exists():
-        sys.exit('Pending batch detected. Resolve it before initialization.')
-    missing = [n for n in NAMES if not (ROOT / n).is_file()]
     if args.check:
-        print('Missing records:', ', '.join(missing) or 'none')
+        storage.setup(ROOT, check=True)
     else:
-        created = init()
-        print('New blank files:', ', '.join(created) or 'none')
-        if created and (len(created) < len(NAMES) or (ROOT / '.review-events.json').exists()):
-            print('Existing project: blank files contain no recovered history.')
+        if (ROOT/'data/archive.json').exists():
+            storage.setup(ROOT, snapshot=True)
+        print('New blank files:', ', '.join(init()) or 'none')
     subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-p', 'test_*.py'],
                    cwd=ROOT, check=True)
-    if not missing or not args.check:
-        import campus
-        campus.summary() if args.check else campus.sync()
-    if args.check and missing:
-        sys.exit('Run initialize.py to create missing blank records.')
+    import campus
+    campus.summary() if args.check else campus.sync()
 
 
 if __name__ == '__main__':

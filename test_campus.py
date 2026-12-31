@@ -44,9 +44,10 @@ class Exchange(unittest.TestCase):
         replace = patch.multiple(r, ROOT=self.root, QUEUE=self.root / "pending")
         replace.start()
         self.addCleanup(replace.stop)
-        self.m = self.root / "MEMORY.md"
+        (self.root/"data").mkdir()
+        self.m = self.root / "data/MEMORY.md"
         self.m.write_text(MEMORY, encoding="utf8")
-        (self.root / "FORMULAS.md").write_text(FORMULAS, encoding="utf8")
+        (self.root / "data/FORMULAS.md").write_text(FORMULAS, encoding="utf8")
         self.s = self.root / "STATUS.json"
         self.t = self.root / "TODAY.json"
 

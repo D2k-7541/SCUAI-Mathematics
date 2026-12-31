@@ -19,3 +19,11 @@
 !/test_exam.py
 !/test_backlog_guard.py
 !/备考模式.md
+!/storage.py
+!/test_storage.py
+!/数据迁移.md
+/data/
+/backups/
+/.migration-*/
+/PERSONA.md
+/attachments/

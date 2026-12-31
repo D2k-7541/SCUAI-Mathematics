@@ -185,7 +185,7 @@ def summary(day=None):
     day = day or date.today()
     if review.QUEUE.exists():
         raise ValueError("档案尚未完成补写")
-    memory, formulas = [(review.ROOT / n).read_text(encoding="utf-8-sig")
+    memory, formulas = [review.record(n).read_text(encoding="utf-8-sig")
                         for n in ("MEMORY.md", "FORMULAS.md")]
     rest, policy, budget = _local(memory, day)
     progress = []
@@ -246,11 +246,11 @@ def context(day=None):
     day = day or date.today()
     if review.QUEUE.exists():
         raise ValueError("档案尚未完成补写")
-    memory = (review.ROOT / "MEMORY.md").read_text(encoding="utf-8-sig")
+    memory = review.record("MEMORY.md").read_text(encoding="utf-8-sig")
     rest, policy, budget = _local(memory, day)
     import exam
     if exam.configs(memory):
-        formulas = (review.ROOT / "FORMULAS.md").read_text(encoding="utf-8-sig")
+        formulas = review.record("FORMULAS.md").read_text(encoding="utf-8-sig")
         records, alert = _schedule(memory, formulas, day, rest, detail=True)
         guard = exam.backlog_guard(memory, day, rest, records, alert)
         if guard:

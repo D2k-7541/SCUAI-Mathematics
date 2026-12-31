@@ -193,7 +193,8 @@ class ReviewTests(unittest.TestCase):
 
     def test_event(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(r,'ROOT',Path(tmp)), patch.object(r,'QUEUE',Path(tmp)/'queue'):
-            f=r.ROOT/'MEMORY.md'
+            (r.ROOT/'data').mkdir()
+            f=r.ROOT/'data/MEMORY.md'
             f.write_bytes(b'0')
             change={f.name:(b'0',b'1')}
             self.assertFalse(r.commit('A',change))
