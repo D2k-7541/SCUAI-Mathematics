@@ -112,7 +112,7 @@ def _rows(text, prefix, width):
         raise ValueError("未找到表格 " + prefix)
 
 
-def _schedule(memory, formulas, day, rest):
+def _schedule(memory, formulas, day, rest, *, detail=False):
     records = {}
     local_rest = review.rest_dates(memory)
     merged = local_rest | _school_breaks()
@@ -135,6 +135,8 @@ def _schedule(memory, formulas, day, rest):
         if row[2] in ("P0", "P1", "P2", "P3"):
             add(row[0], row[1], int(row[3]))
     alert = review.backlog([(k, *v) for k, v in records.items()], day, rest=rest)
+    if detail:
+        return records, alert
     return sum(d <= day for d, _ in records.values()), alert
 
 
@@ -164,6 +166,11 @@ def _local(memory, day):
     if budget["cap"] is not None:
         _minutes(budget["cap"])
     policy = review.recovery(day, rest, completed, light=budget["light"], minutes=budget["cap"])
+    import exam
+    overlay = exam.phase(memory, day, completed, rest)
+    if overlay:
+        policy['exam'] = overlay
+        policy['cap'] = min(policy['cap'], overlay['cap'])
     _minutes(budget["issued"])
     for key in ("estimate", "minimum"):
         if budget[key] is not None:
@@ -240,7 +247,14 @@ def context(day=None):
     if review.QUEUE.exists():
         raise ValueError("档案尚未完成补写")
     memory = (review.ROOT / "MEMORY.md").read_text(encoding="utf-8-sig")
-    _, policy, budget = _local(memory, day)
+    rest, policy, budget = _local(memory, day)
+    import exam
+    if exam.configs(memory):
+        formulas = (review.ROOT / "FORMULAS.md").read_text(encoding="utf-8-sig")
+        records, alert = _schedule(memory, formulas, day, rest, detail=True)
+        guard = exam.backlog_guard(memory, day, rest, records, alert)
+        if guard:
+            policy['backlog_guard'] = guard
     tasks, warning = today(day)
     if tasks is not None:
         allocated = sum(t["minutes"] for t in tasks if t["kind"] == "review")
@@ -252,6 +266,8 @@ def context(day=None):
             warning = "分配小于已发预算，暂停追加并核对课表"
         elif budget["minimum"] is not None and policy["cap"] < budget["minimum"]:
             warning = "分配低于最低需求，请协调或缩减任务"
+    if 'backlog_guard' in policy and policy['cap']<=budget['issued']:
+        policy['backlog_guard'].update(target=0,groups={})
     return dict(policy=policy, issued=budget["issued"], tasks=tasks, warning=warning,
                 remaining=max(0, policy["cap"] - budget["issued"]))
 

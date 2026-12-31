@@ -143,11 +143,17 @@ def recovery(day, rest, completed=(), *, light=False, minutes=None):
     return dict(mode=mode, cap=cap, warmup=warmup, recent=recent, break_days=break_days)
 
 
-def interrupted(day, last, stage, due=None, *, rest=()):
+def interrupted(day, last, stage, due=None, *, rest=(), point=None):
     """Only a due item with a known baseline can be overdue for a restart."""
     if stage == 'pool' or last is None or day in rest or (due and day < due):
         return False
     grace = int(any(last < d < day for d in rest))
+    if point and due and (day-last).days-grace >= BREAK_DAYS[stage]:
+        import review
+        import exam
+        path = review.ROOT / 'MEMORY.md'
+        if path.exists():
+            grace += exam.credit(path.read_text('utf-8-sig'), day, last, due, rest, BREAK_DAYS[stage], point)
     return (day - last).days - grace >= BREAK_DAYS[stage]
 
 
@@ -169,7 +175,7 @@ def next_due(anchor, passed, *, stage=0, needs_variant=False, pass_dates=(), res
     return _after(passed, 1 if needs_variant or len(dates) < 3 else 30, rest)
 
 
-def ordinary_day(before, day, results, *, needs_variant=False, pass_dates=(), rest=(), last=None):
+def ordinary_day(before, day, results, *, needs_variant=False, pass_dates=(), rest=(), last=None, point=None):
     """State = (anchor, stage, due). Replay from start of day."""
     anchor, stage, due = before
     if day in rest:
@@ -184,7 +190,7 @@ def ordinary_day(before, day, results, *, needs_variant=False, pass_dates=(), re
         last = _before(due, stage, rest) if stage in (30, 60) and due else max(dates, default=anchor)
     elapsed = _elapsed(anchor, last, rest)
     phase = stage or (14 if elapsed >= 14 else 7 if elapsed >= 7 else 3 if elapsed >= 3 else 1)
-    if interrupted(day, last, phase, due, rest=rest):
+    if interrupted(day, last, phase, due, rest=rest, point=point):
         return day, 0, _after(day, 1, rest)
     wait = needs_variant and 'variant' not in evidence
     following = next_due(anchor, day, stage=stage, needs_variant=wait, pass_dates=dates, rest=rest)
@@ -197,7 +203,7 @@ def ordinary_day(before, day, results, *, needs_variant=False, pass_dates=(), re
     return anchor, stage, following
 
 
-def formula_day(before, day, results, *, core=True, needs_variant=False, last=None, rest=()):
+def formula_day(before, day, results, *, core=True, needs_variant=False, last=None, rest=(), point=None):
     """Recompute one formula from its state before this day."""
     step, streak, applied, due = before
     if day in rest:
@@ -208,7 +214,7 @@ def formula_day(before, day, results, *, core=True, needs_variant=False, last=No
     if step == 'pool':
         return before
     baseline = last if last is not None else (_before(due, step, rest) if due else None)
-    if interrupted(day, baseline, step, due, rest=rest):
+    if interrupted(day, baseline, step, due, rest=rest, point=point):
         if 'recall' not in results:
             return before
         return 1, 1, False, _after(day, 1, rest)
@@ -235,7 +241,7 @@ def big_questions(items, chosen, left, big_ids):
 
 
 def plan(items, issued=0, cap=120, level="normal", *, locked=(),
-         approved_cap=None, optional_limit=2, policy=None):
+         approved_cap=None, optional_limit=2, policy=None, point_map=None):
     """Minutes may be a mapping of independent question IDs to minutes.
     Returns leaf IDs. Give only unfinished questions on subsequent calls.
     """
@@ -250,7 +256,14 @@ def plan(items, issued=0, cap=120, level="normal", *, locked=(),
             return [], [], 0
         if policy['mode'] in ('light', 'recovery'):
             level = 'red'
+    guard = (policy or {}).get('backlog_guard')
     items = list(items)
+    if guard:
+        import exam
+        if level=='normal' or guard['alert']['level']=='red':
+            level=guard['alert']['level']
+        if point_map is None and all(type(r[2]) is int for r in items):
+            items=exam.merge_nodes(items)
     if len({r[0] for r in items}) != len(items):
         raise ValueError('merge duplicate tasks')
     rows = []
@@ -269,8 +282,19 @@ def plan(items, issued=0, cap=120, level="normal", *, locked=(),
     chosen = []
     selected = set()
 
+    # Reserve a stable daily batch across repeated previews and partial issues.
+    blocked=set()
+    locked=tuple(locked)
+    if guard and guard['window']=='catchup':
+        pool=guard['points']
+        batch=set(pool[:guard['target']])
+        blocked=set(pool)-batch
+
     def take(row):
         nonlocal left
+        point=(point_map or {}).get(row[0],row[6])
+        if point in blocked and row[0] not in locked:
+            return False
         if row[0] not in selected and row[2] <= left:
             chosen.append(row[0])
             selected.add(row[0])
